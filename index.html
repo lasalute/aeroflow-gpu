@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="AeroFlow GPU 真实流体力学风洞：使用 WebGL2 着色器在你的显卡上实时求解 Navier-Stokes 方程，体验 NACA 2412 机翼升力、失速与卡门涡街。" />
+  <title>AeroFlow GPU · 真实流体力学风洞</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="drawer-open">
+  <div class="aero-shell">
+    <!-- 顶部航空实验室状态栏 -->
+    <header class="aero-header" aria-label="风洞遥测状态">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <h1>AeroFlow GPU</h1>
+          <span class="brand-sub">Navier-Stokes 真实流体风洞</span>
+        </div>
+      </div>
+
+      <div class="telemetry" aria-live="polite">
+        <span class="tel-pill tel-gpu">
+          <span class="tel-label">引擎</span>
+          <strong>WebGL2</strong>
+        </span>
+        <span class="tel-pill">
+          <span class="tel-label">FPS</span>
+          <strong id="stat-fps">60</strong>
+        </span>
+        <span class="tel-pill">
+          <span class="tel-label">阻力</span>
+          <strong id="stat-drag">0.00</strong>
+        </span>
+        <span class="tel-pill tel-lift">
+          <span class="tel-label">升力</span>
+          <strong id="stat-lift">+0.00</strong>
+        </span>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-physics" class="hdr-btn" type="button" title="查看显卡每秒解的 Navier-Stokes 方程">
+          <span aria-hidden="true">🧪</span><span class="hdr-label">物理方程</span>
+        </button>
+        <button id="btn-shot" class="hdr-btn" type="button" title="导出此刻高清风洞流场图">
+          <span aria-hidden="true">📷</span><span class="hdr-label">截图</span>
+        </button>
+        <button id="btn-toggle-drawer" class="hdr-btn hdr-accent" type="button" aria-expanded="true" aria-controls="control-drawer" title="展开/收起实验台 (快捷键 P)">
+          <span aria-hidden="true">⚙️</span><span class="hdr-label">实验台</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 左侧 WebGL2 风洞主舞台 -->
+    <main class="stage-pane" aria-label="GPU 流体风洞主视图">
+      <canvas id="fluid-canvas" aria-label="实时 WebGL2 流体风洞画布，可拖拽拨动气流或手绘障碍物"></canvas>
+
+      <div id="scene-caption" class="scene-caption" role="status">
+        ✈️ NACA 2412 经典机翼 · 攻角 8° · 左进风口持续注入彩烟流线
+      </div>
+
+      <!-- 若显卡不支持 WebGL2 浮点缓冲则显示友好提示 -->
+      <div id="webgl-error" class="webgl-error" hidden></div>
+
+      <!-- 底部快捷控制台（严格居中于风洞列内） -->
+      <section class="aero-dock" aria-label="风洞场景、物理场与工具">
+        <div class="dock-group" role="group" aria-label="风洞模型">
+          <button class="dock-btn" type="button" data-preset="airfoil" aria-pressed="true">✈️ 机翼</button>
+          <button class="dock-btn" type="button" data-preset="cylinder" aria-pressed="false">⚫ 圆柱</button>
+          <button class="dock-btn" type="button" data-preset="car" aria-pressed="false">🏎️ 超跑</button>
+          <button class="dock-btn" type="button" data-preset="free" aria-pressed="false">🎨 自由</button>
+        </div>
+
+        <span class="dock-sep" aria-hidden="true"></span>
+
+        <div class="dock-group" role="group" aria-label="物理场视图">
+          <button class="dock-btn" type="button" data-view="0" aria-pressed="true" title="烟雾视图 (1)">🌈 烟雾</button>
+          <button class="dock-btn" type="button" data-view="1" aria-pressed="false" title="涡量视图 (2)">🌀 涡量</button>
+          <button class="dock-btn" type="button" data-view="2" aria-pressed="false" title="流速视图 (3)">⚡ 流速</button>
+          <button class="dock-btn" type="button" data-view="3" aria-pressed="false" title="压强视图 (4)">🌡️ 压强</button>
+        </div>
+
+        <span class="dock-sep" aria-hidden="true"></span>
+
+        <div class="dock-group" role="group" aria-label="鼠标画笔工具">
+          <button class="dock-btn" type="button" data-tool="flow" aria-pressed="true">🖌️ 拨气流</button>
+          <button class="dock-btn" type="button" data-tool="wall" aria-pressed="false">🧱 画墙</button>
+          <button class="dock-btn" type="button" data-tool="erase" aria-pressed="false">🧽 擦除</button>
+          <button id="btn-pause" class="dock-btn" type="button" aria-pressed="false" title="暂停/继续 (空格)">⏸</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- 右侧空气动力学实验台 -->
+    <aside id="control-drawer" class="control-drawer" aria-label="空气动力学参数与实验指南">
+      <div class="drawer-header">
+        <div>
+          <h2>⚙️ GPU 流体实验台</h2>
+          <p class="drawer-sub">网格 <span id="stat-grid">288×180</span> · 每帧 28 轮压力泊松迭代</p>
+        </div>
+        <button id="btn-close-drawer" class="icon-close" type="button" aria-label="收起实验台">✕</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- 实时升阻力仪表卡 -->
+        <section class="card gauge-card" aria-label="实时气动受力积分">
+          <div class="gauge-row">
+            <div class="gauge-item">
+              <span>升力 Lift</span>
+              <strong id="gauge-lift" class="val-lift">+0.00</strong>
+            </div>
+            <div class="gauge-item">
+              <span>阻力 Drag</span>
+              <strong id="gauge-drag">0.00</strong>
+            </div>
+            <div class="gauge-item">
+              <span>升阻比 L/D</span>
+              <strong id="gauge-ld">0.00</strong>
+            </div>
+          </div>
+          <div class="lift-meter" aria-label="升力方向指示条">
+            <div class="lift-center-line"></div>
+            <div id="lift-bar" class="lift-bar"></div>
+          </div>
+          <p class="gauge-note">数值直接对障碍物表面的<strong>实时流体压强</strong>做环路积分得出，不是写死公式。</p>
+        </section>
+
+        <!-- 实时控制滑块 -->
+        <section class="card controls-card">
+          <div class="ctrl" id="aoa-wrap">
+            <div class="ctrl-top">
+              <label for="slider-aoa">✈️ 机翼攻角 (AoA)</label>
+              <strong id="val-aoa">8°</strong>
+            </div>
+            <input id="slider-aoa" type="range" min="-18" max="30" step="1" value="8" />
+          </div>
+
+          <div class="ctrl">
+            <div class="ctrl-top">
+              <label for="slider-wind">💨 风洞风速</label>
+              <strong id="val-wind">1.7</strong>
+            </div>
+            <input id="slider-wind" type="range" min="0.6" max="3.0" step="0.1" value="1.7" />
+          </div>
+
+          <div class="ctrl">
+            <div class="ctrl-top">
+              <label for="slider-vort">🌀 旋涡锐度 (涡量增强)</label>
+              <strong id="val-vort">24</strong>
+            </div>
+            <input id="slider-vort" type="range" min="0" max="50" step="1" value="24" />
+          </div>
+
+          <div class="ctrl">
+            <div class="ctrl-top">
+              <label for="slider-decay">✨ 烟雾留存率</label>
+              <strong id="val-decay">0.990</strong>
+            </div>
+            <input id="slider-decay" type="range" min="0.960" max="0.999" step="0.001" value="0.990" />
+          </div>
+
+          <div class="ctrl-actions">
+            <button id="btn-clear-dye" class="ctrl-btn" type="button">🧹 吹散烟雾</button>
+            <button id="btn-clear-wall" class="ctrl-btn" type="button">🗑️ 清空障碍</button>
+          </div>
+        </section>
+
+        <!-- 3 个必看奇观实验 -->
+        <section class="card guide-card">
+          <h3>🔥 推荐你马上试的 3 个神实验</h3>
+          <ol class="guide-list">
+            <li>
+              <strong>为什么飞机能飞起来？</strong><br />
+              保持「✈️ 机翼」，切到 <strong>🌡️ 压强</strong>：亲眼看机翼上方泛<strong>青蓝低压区</strong>、下方泛<strong>橙红高压区</strong>，压差把机翼硬托起来！
+            </li>
+            <li>
+              <strong>亲手制造机翼失速！</strong><br />
+              把「机翼攻角」猛拉到 <strong>+26°</strong>，看上表面平滑流线突然撕裂成剧烈翻滚的大旋涡，升力骤降。
+            </li>
+            <li>
+              <strong>经典卡门涡街奇观</strong><br />
+              切到 <strong>⚫ 圆柱</strong> + <strong>🌀 涡量</strong>，等待 3 秒，红蓝交替脱落的对称旋涡阵列就是风吹过桥墩的真实模样！
+            </li>
+          </ol>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 原生 <dialog>：显卡每秒替你解的物理方程 -->
+  <dialog id="physics-dialog" class="physics-dialog" aria-labelledby="phys-title">
+    <div class="phys-card">
+      <div class="phys-header">
+        <div>
+          <h2 id="phys-title">🧪 你的显卡每秒在替你解什么方程？</h2>
+          <p class="phys-sub">千禧年大奖难题之一：<strong>不可压缩 Navier-Stokes 方程</strong>的实时 2D 数值解。</p>
+        </div>
+        <button id="btn-close-physics" class="icon-close" type="button" aria-label="关闭方程说明">✕</button>
+      </div>
+
+      <div class="phys-steps">
+        <div class="phys-step">
+          <span class="step-num">01</span>
+          <div>
+            <strong>平流 (Advection)</strong>
+            <p>每个网格像素倒推上一帧气流从哪吹过来，把速度和彩色烟雾一起搬运过去。</p>
+          </div>
+        </div>
+        <div class="phys-step">
+          <span class="step-num">02</span>
+          <div>
+            <strong>涡量增强 (Vorticity Confinement)</strong>
+            <p>用 <code>curl = dv/dx - du/dy</code> 找出正在旋转的小涡流，补回一点数值耗散损失的能量，让尾流保持丝滑锐利。</p>
+          </div>
+        </div>
+        <div class="phys-step">
+          <span class="step-num">03</span>
+          <div>
+            <strong>压力泊松求解（每帧 28 轮 Jacobi 迭代）</strong>
+            <p>你的显卡同时调度数万个网格像素，把“挤在一起”的地方标高压、“拉空”的地方标低压；撞上障碍物表面严格执行法向零通量边界。</p>
+          </div>
+        </div>
+        <div class="phys-step">
+          <span class="step-num">04</span>
+          <div>
+            <strong>亥姆霍兹投影 (Projection)</strong>
+            <p>从速度场减去压强梯度 <code>u ← u - ∇p</code>，瞬间消除所有压缩/拉伸，让空气或水流严格满足“既不凭空消失也不挤压”的物理铁律！</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="phys-note">
+        <strong>为什么用显卡（GPU）而不是 CPU？</strong><br />
+        288 × 180 的速度网格每帧要跑 <strong>28 轮</strong>迭代 = 每秒近 <strong>9,000 万次</strong>并行浮点运算，再加 960 × 600 高清彩烟渲染！如果只靠单核 CPU 一格格循环会直接卡成 PPT，但你的 <strong>RTX 4060</strong> 拥有几千个并行计算核心，直接满帧 60 FPS 丝滑起飞！
+      </div>
+
+      <div class="phys-footer">
+        <button id="btn-physics-ok" class="hdr-btn hdr-accent" type="button">懂了，回去吹风洞！</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="shaders.js"></script>
+  <script src="obstacles.js"></script>
+  <script src="fluid.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
